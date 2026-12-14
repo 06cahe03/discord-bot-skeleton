@@ -1,34 +1,23 @@
 require "discordrb"
 require "net/http"
 require "json"
+require_relative "quote_book"
 
 # empty struct for simpler error handling
-class ApiError < Exception
+class ApiError < StandardError
 end
 
-token = File.read("token.txt").strip
-bot = Discordrb::Bot.new(token: token, intents: [:server_messages])
-
-bot.message(content: "!hej") do |event|
-  event.respond("Hej #{event.user.name}!")
-end
-
-bot.message(content: "!hejdå") do |event|
-  event.respond("Hejdå #{event.user.name}!")
-end
-
-bot.message(start_with: "!hund") do |event|
+def dawg(args)
   # default to random
   url = "https://dog.ceo/api/breeds/image/random"
 
   # parse potential arguments
-  args = event.content.split(" ")
-  if args.length >= 3
+  if args.length >= 2
     # get specific breed & sub breed
-    url = "https://dog.ceo/api/breed/#{args[1]}/#{args[2]}/images/random"
-  elsif args.length == 2
+    url = "https://dog.ceo/api/breed/#{args[0]}/#{args[1]}/images/random"
+  elsif args.length == 1
     # get specific breed
-    url = "https://dog.ceo/api/breed/#{args[1]}/images/random"
+    url = "https://dog.ceo/api/breed/#{args[0]}/images/random"
   end
 
   # exec request
@@ -37,7 +26,7 @@ bot.message(start_with: "!hund") do |event|
     data = JSON.parse(body)
 
     if data["status"] == "success"
-      event.respond(data["message"])
+      return data["message"]
     elsif data["code"] == 404
       # 404 *probably* means invalid breed
       #event.respond("Jag kunde inte hitta den rasen.")
@@ -64,20 +53,78 @@ bot.message(start_with: "!hund") do |event|
       end
       # join lines to list
       list = lines.join("\n")
-      event.respond("Jag kunde inte hitta den rasen. Lista över de som finns:\n#{list}")
+      return "Jag kunde inte hitta den rasen. Lista över de som finns:\n#{list}"
     else
       # uhhh something broke
       raise ApiError
     end
   rescue URI::InvalidURIError
     # swedish moment
-    event.respond("Hundarna gillar inte specialtecken!")
-  rescue ApiError, JSON::ParserError
-    # something on the server broke, aint my fault
-    event.respond("Hundarna verkar trasiga just nu.")
+    return "Hundarna gillar inte specialtecken!"
   rescue SocketError
     # could not connect
-    event.respond("Jag får inte tag på hundarna just nu.")
+    return "Jag får inte tag på hundarna just nu."
+  end
+end
+
+book = QuoteBook.new
+
+token = File.read("token.txt").strip
+bot = Discordrb::Bot.new(token: token, intents: [:server_messages])
+
+bot.message(content: "!hej") do |event|
+  event.respond("Hej #{event.user.name}!")
+end
+
+bot.message(content: "!hejdå") do |event|
+  event.respond("Hejdå #{event.user.name}!")
+end
+
+bot.message(start_with: "!hund") do |event|
+  args = event.content.split(" ")[1..]
+  begin
+    event.respond(dawg(args))
+  rescue
+    # either something on the server broke, or computer is on fire
+    event.respond("Hundarna verkar trasiga just nu.")
+  end
+end
+
+bot.message(start_with: "!citat ny") do |event|
+  text = event.content.delete_prefix("!citat ny")
+  begin
+    book.add(text)
+    event.respond("Sparat. Citatboken har #{book.count} citat.")
+  rescue ArgumentError => error
+    event.respond(error.message)
+  end
+end
+
+bot.message(start_with: "!citat bort") do |event|
+  num = event.content.delete_prefix("!citat bort")
+  begin
+    book.remove(num)
+    event.respond("Borttaget. Citatboken har #{book.count} citat.")
+  rescue ArgumentError => error
+    event.respond(error.message)
+  end
+end
+
+bot.message(content: "!citat alla") do |event|
+  list = book.list
+  if list.empty?
+    event.respond("Citatboken är tom.")
+  else
+    event.respond(list)
+  end
+end
+
+bot.message(content: "!citat") do |event|
+  quote = book.random
+  if quote.nil?
+    event.respond("Citatboken är tom.")
+  else
+    event.respond(quote)
   end
 end
 
